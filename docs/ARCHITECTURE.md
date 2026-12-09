@@ -1,52 +1,54 @@
-# Architecture
+# Match and camera notes
 
-Egg Race separates the public lobby from the race runtime. The lobby owns queue
-membership and match formation; the reserved race server owns admission, start
-slots, readiness, race state, and results.
+## From lobby to race
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant L as Lobby server
-    participant Q as MemoryStore queue
-    participant R as Reserved race server
+The lobby handles the queue and forms a match. The race server admits the
+expected players, assigns start slots, and runs the race. The client requests
+a mode and displays the status it receives.
 
-    C->>L: Request Online match
-    L->>Q: Add expiring queue ticket
-    L->>Q: Read ready tickets
-    L->>L: Reserve server and create match ID
-    L-->>C: MATCH_FOUND
-    L->>R: Teleport with versioned payload
-    R->>R: Validate schema, IDs, counts, source, and age
-    R-->>C: Assign server-owned start slot
-    C->>R: READY
-    R-->>C: Countdown and session start
-```
+The shared code in this repo covers the handoff between those Places. The
+full queue and race runtime were developed in the larger game workspace;
+adding these modules alone doesn't start a matchmaking service.
 
-## Trust boundaries
+`MatchProtocol` reads the teleport payload into a known shape. It checks the
+schema version, mode, match ID, player IDs, player count, and capacity, along
+with the other field types. Repeating a user ID or declaring a count that
+doesn't match the list rejects the payload.
 
-- The client may request a mode, cancel, toggle readiness, and observe status.
-- The client never supplies rewards, placement, queue size, or a start slot.
-- The lobby creates an opaque match ID and the expected user list.
-- The race server rejects malformed, stale, duplicate, oversized, or
-  wrong-source payloads before admitting a player.
-- Studio dry-run mode exercises the flow without issuing a live teleport.
+`MatchAdmission` adds the runtime context: which Place should have sent the
+players, and how old the payload may be. It returns a reason such as
+`UnexpectedSource` or `StalePayload` when that check fails. These checks are one
+part of admission; they don't authenticate every aspect of a session by
+themselves.
 
-## Why the payload is versioned
+The payload is versioned because the two Places can be updated separately.
+If their expectations differ, rejecting the handoff is easier to diagnose
+than silently reading it with the wrong assumptions.
 
-The lobby and race are separate Places and can be deployed independently. A
-schema version prevents one side from silently interpreting a newer payload
-with older assumptions. Count equality and duplicate-ID rejection also keep the
-expected-player set internally consistent.
+The client can ask for Solo or Online, cancel, set readiness, and request queue
+status. Rewards and start slots aren't parameters on that API.
 
-`MatchAdmission` then applies runtime context that cannot be validated by the
-parser alone: the expected source Place and the allowed payload age. It returns
-an explicit rejection reason without trusting any client-provided state.
+## Slip recovery
 
-## Camera fitting
+The source snapshot's slip controller separates the slide motion from the
+animation sequence. Entry speed sets the initial slide velocity; steering and
+chained slips can adjust it while active.
 
-The ceremony camera does not use one manually tuned position. `CameraFit`
-collects visible world-space bounds, projects every corner into a camera basis,
-and solves the minimum distance that satisfies the horizontal, vertical, and UI
-banner constraints. This keeps the shot stable as viewport aspect ratio,
-participant count, and avatar dimensions change.
+Animation callbacks carry a sequence token and check the current character
+before changing state. This matters when recovery is delayed but the player
+has already died, reset, or entered a different sequence. The sprint controller
+applies the post-slip speed multiplier so two controllers don't independently
+write walking speed.
+
+## Ceremony camera
+
+`CameraFit.Collect` gathers corners from visible stage parts and active
+participants. It also includes room around the podium and watcher slots.
+
+`CameraFit.Solve` projects those points into a camera basis and works out the
+distance needed to fit them horizontally and vertically. The top boundary is
+reduced by the results banner. An optional fixed center and minimum distance
+let the caller keep the shot steady during animation.
+
+This module handles framing. The caller still chooses the scene, participants,
+and when to update the camera.

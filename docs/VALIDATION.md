@@ -1,8 +1,8 @@
-# Validation record
+# Test notes
 
-This repository contains the project's main development history. The following
-checks were completed against the source project before the portfolio-facing
-documentation and representative modules were added to `main`.
+These are earlier checks recorded in the full game workspace, before the
+shared matchmaking and camera modules were added to `main`. They aren't a new
+test run of this checkout.
 
 ## Matchmaking
 
@@ -22,14 +22,22 @@ documentation and representative modules were added to `main`.
 - Prevented camera zoom changes caused by animation breathing and posing.
 - Exercised the ceremony view across multiple participant slots.
 
-## Portfolio-update checks
+## Shared modules on main
 
-- The new matchmaking and camera sample files contain no production Place IDs,
+- The matchmaking and camera sample files contain no production Place IDs,
   Roblox asset IDs, credentials, API keys, or tokens.
 - The example runtime configuration defaults to `false`.
-- The update adds no Roblox Place, model, image, texture, audio, or video files.
+- The initial module update added no Roblox Place, model, image, texture, audio,
+  or video files. The README now includes a later development screenshot.
 - Existing tracked game snapshots and basket-development assets remain part of
   the repository history; they were not re-uploaded or changed in this pass.
 
-These checks describe this portfolio update, not every historical file already
-present in the main repository.
+`tests/MatchProtocol.spec.luau` checks a valid payload and rejection of duplicate
+users, mismatched counts, a wrong schema, and an unsupported mode. It uses Roblox
+services and needs the shared modules mapped in Studio. It wasn't rerun as
+part of this documentation edit.
+
+The Studio dry-run checks above don't establish that a real group completed
+the entire queue-to-teleport flow. Earlier UI checks confirmed queue entry and
+cancellation separately. Later local build work is also ahead of this public
+source snapshot.

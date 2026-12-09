@@ -1,115 +1,76 @@
-# Don't Drop the Egg! — Egg Race
+# Don't Drop the Egg!
 
-An independent multiplayer racing game built in Roblox, with a focus on
-server-authoritative systems, physical character reactions, cross-place
-matchmaking, and repeatable validation.
+A Roblox racing game I've been working on at KoA Games. You run with a basket
+of eggs, try to keep them intact, and deal with the slips and spills along the
+way. Most of my work has been on how that movement feels, how the eggs behave,
+and getting players from the lobby into a race.
 
-This repository is both the main development history and the engineering
-portfolio for the project. If you are reviewing the work, start with the three
-modules below and then read the architecture notes.
+![A running test in the Egg Race track](media/development-run.jpg)
 
-## Portfolio review path
+*A character and running test from an October 2026 development build. This
+later local build includes work beyond the source snapshot on `main`.*
 
-1. [`MatchProtocol.luau`](src/ReplicatedStorage/EggRaceMatchmaking/MatchProtocol.luau)
-   validates untrusted cross-place session data.
-2. [`CameraFit.luau`](src/ReplicatedStorage/EggRaceMath/CameraFit.luau)
-   computes a responsive 3D ceremony camera from scene bounds and UI limits.
-3. [`EggSlipController.client.luau`](src/StarterPlayerScripts/EggSlipController.client.luau)
-   coordinates the player's slip, fall, recovery, and basket-retrieval states.
+Built with Roblox Studio and Luau, with Blender and Python for the basket
+model and asset tools.
 
-The [architecture notes](docs/ARCHITECTURE.md) explain the trust boundaries and
-the [validation record](docs/VALIDATION.md) separates completed checks from
-claims that still require verification.
+## Some of the work in here
 
-## Engineering highlights
+### Slipping without losing control of the character
 
-### Server-authoritative multiplayer flow
+A slip needs to feel connected to how fast the player was moving. The
+[`slip controller`](src/StarterPlayerScripts/EggSlipController.client.luau)
+uses entry speed to set the slide, allows a little steering, and handles
+chaining into another slippery patch. Its animation sequence goes through the
+initial slip, struggle, recovery, and a short slowdown before normal movement
+returns.
 
-- Solo and Online intent originates on the client, while match identity,
-  expected players, session state, start slots, and results remain server-owned.
-- Cross-place payloads use a strict schema with duplicate-user, count, type,
-  mode, capacity, and version checks.
-- Live activation is separated from Studio dry-run behavior so the control flow
-  can be exercised without issuing a real teleport.
+The delayed animation callbacks check a sequence token so an old recovery
+can't take over after the character dies or resets. The temporary speed
+penalty is passed to the sprint controller, which owns walking speed.
 
-```mermaid
-flowchart LR
-    UI[Client request] --> Lobby[Lobby server]
-    Lobby --> Queue[(Expiring global queue)]
-    Queue --> Lobby
-    Lobby -->|versioned payload| Race[Reserved race server]
-    Race --> Validate{Validate session data}
-    Validate -->|accept| Session[Server-owned race state]
-    Validate -->|reject| Reject[Reject or return player]
-```
+### Keeping the basket's appearance separate from its collisions
 
-### Physical reactions and recovery
+The woven basket is built in Blender, but the eggs collide with a simpler
+shell inside it. That lets me change the weave and rim without making the
+physics depend on every small strand.
 
-The race controller treats slipping as a sequence of cancellable states rather
-than a single animation. It tracks entry speed, fall direction, control locks,
-recovery ownership, dropped-basket search, and safe movement restoration. The
-server retains authority over race outcomes while the client owns presentation
-and responsive local motion.
+The server's [`egg break service`](src/ServerScriptService/EggBreakService.server.luau)
+tracks whether an egg has actually left the basket and checks impact conditions.
+The [`basket folder`](assets/basket/README.ko.md) has the model notes, renders,
+and exports; [`tools/`](tools/) has the Python build and inspection scripts.
 
-### Responsive 3D presentation
+### Moving a group into the same race
 
-The ceremony camera does not depend on one hand-tuned coordinate. It collects
-visible stage and participant bounds, projects their corners into a camera
-basis, and solves the minimum distance that fits the scene while reserving
-screen space for the results UI.
+The lobby and race are separate Places. I use a versioned payload to describe
+the match and its expected players.
+[`MatchProtocol`](src/ReplicatedStorage/EggRaceMatchmaking/MatchProtocol.luau)
+rejects duplicate users, mismatched counts, unsupported modes, and invalid
+field types. [`MatchAdmission`](src/ReplicatedStorage/EggRaceMatchmaking/MatchAdmission.luau)
+then checks the source Place and the payload's age.
 
-### Reproducible asset tooling
+The [`client API`](src/ReplicatedStorage/EggRaceMatchmaking/MatchmakingClient.luau)
+only sends requests such as joining, cancelling, and setting readiness. It
+doesn't let the client choose a start slot or submit rewards.
 
-The `tools/` directory records Python-based Blender build, diagnostic, render,
-and export steps for the woven basket. Intermediate files remain visible in the
-history so visual changes can be traced rather than represented as a single
-opaque final asset.
+### Fitting the finish ceremony on different screens
 
-## Repository map
+[`CameraFit`](src/ReplicatedStorage/EggRaceMath/CameraFit.luau) measures the stage
+and participant bounds, then calculates a camera distance that fits them below
+the results banner. This avoids having to tune one camera position for each
+screen shape and group size.
 
-| Path | Purpose |
-| --- | --- |
-| `src/ServerScriptService/` | Server-owned basket, egg, and race behavior. |
-| `src/StarterPlayerScripts/` | Player movement, slip recovery, VFX, and diagnostics. |
-| `src/ReplicatedStorage/EggRaceMatchmaking/` | Typed contract, admission checks, and narrow client API. |
-| `src/ReplicatedStorage/EggRaceMath/` | Reusable 3D camera-fitting math. |
-| `assets/basket/` | Basket source assets and visual diagnostics. |
-| `tools/` | Python/Blender build and inspection scripts. |
-| `tests/` | Focused protocol rejection cases. |
-| `docs/` | Architecture and validation evidence. |
+## Working with the source
 
-## Example: validating a session payload
+The repo contains game snapshots, Luau source, and basket-development files.
+[`default.project.json`](default.project.json) maps the source for Rojo.
+The disabled [`configuration example`](examples/MatchConfig.example.luau)
+shows the matchmaking settings without live Place IDs. The shared modules
+alone don't create the full lobby and race service.
 
-```luau
-local payload = MatchProtocol.parseTeleportPayload(
-	joinData.TeleportData,
-	MatchConfig.SchemaVersion,
-	MatchConfig.MaxRacers
-)
+The [`protocol spec`](tests/MatchProtocol.spec.luau) contains assertions for a
+valid match and several rejection cases. It needs the modules mapped in Roblox
+Studio. The [test notes](docs/VALIDATION.md) describe the earlier checks and what
+they establish; [implementation notes](docs/ARCHITECTURE.md) explain the match
+and camera code in more detail.
 
-if not payload then
-	return rejectPlayer(player, "INVALID_PAYLOAD")
-end
-```
-
-The parser rejects unsupported modes, repeated user IDs, mismatched player
-counts, invalid field types, incorrect schema versions, malformed match IDs,
-and groups larger than the configured capacity.
-
-## Development environment
-
-- Roblox Studio
-- Luau in strict mode
-- Rojo project files for source mapping
-- Python and Blender for reproducible asset tooling
-- Git for versioned implementation and validation history
-
-The sanitized configuration example in
-[`examples/MatchConfig.example.luau`](examples/MatchConfig.example.luau) is
-disabled by default and contains no production Place IDs.
-
-## Author
-
-**Joelis Jung (정새하)** — Bioengineering student at Santa Clara University
-
-[GitHub profile](https://github.com/JoJoJung1011)
+[Joelis Jung](https://github.com/JoJoJung1011) · [KoA Games](https://github.com/KoA-Games)
